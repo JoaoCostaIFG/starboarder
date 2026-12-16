@@ -136,7 +136,9 @@ export class Starboard {
 			const [name, id] = wanted.split(':');
 			return emoji.id === id && emoji.name === name;
 		}
-		return emoji.id === undefined && emoji.name === wanted;
+		// The gateway omits `id` for a Unicode emoji, the HTTP API sends it as
+		// null (see ReactionEmoji.id); both mean "not a custom emoji".
+		return (emoji.id === undefined || emoji.id === null) && emoji.name === wanted;
 	}
 
 	onReactionAdd(data: MessageReactionAddData): void {

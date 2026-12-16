@@ -24,7 +24,12 @@ export interface Channel {
 
 export interface ReactionEmoji {
 	name: string;
-	id?: Snowflake;
+	/**
+	 * Custom emoji ID. For a Unicode emoji the gateway omits the key, but the
+	 * HTTP API sends an explicit null (fluxer commit f2aba67a4, 2026-12-02:
+	 * "always include reaction me and emoji id"). Both mean "not custom".
+	 */
+	id?: Snowflake | null;
 	animated?: boolean;
 }
 

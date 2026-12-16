@@ -24,6 +24,7 @@ const state = {
 	postedBodies: [],
 	messageFetches: 0,
 	botMessageFetches: 0,
+	customEmojiFetches: 0,
 };
 
 const server = createServer((req, res) => {
@@ -55,6 +56,9 @@ const server = createServer((req, res) => {
 		]);
 	}
 
+	// Reactions as the HTTP API sends them today: the emoji `id` is always
+	// present and null for a Unicode emoji (the gateway omits the key
+	// instead), and so is `me`.
 	if (req.method === 'GET' && req.url === '/v1/channels/300/messages/555') {
 		state.messageFetches++;
 		return send(200, {
@@ -64,7 +68,7 @@ const server = createServer((req, res) => {
 			type: 0,
 			content: 'you guys will not believe what the gateway said',
 			timestamp: '2026-09-24T10:00:00.000Z',
-			reactions: [{emoji: {name: '⭐'}, count: 2}],
+			reactions: [{emoji: {id: null, name: '⭐'}, count: 2, me: false}],
 			attachments: [
 				{id: 'a1', filename: 'meme.png', content_type: 'image/png', size: 1, url: `${BASE}/media/meme.png`},
 				{id: 'a2', filename: 'notes.txt', content_type: 'text/plain', size: 2, url: `${BASE}/media/notes.txt`},
@@ -81,7 +85,27 @@ const server = createServer((req, res) => {
 			type: 0,
 			content: 'not funny yet',
 			timestamp: '2026-09-24T10:05:00.000Z',
-			reactions: [{emoji: {name: '⭐'}, count: 1}],
+			reactions: [{emoji: {id: null, name: '⭐'}, count: 1, me: false}],
+			attachments: [],
+		});
+	}
+
+	if (req.method === 'GET' && req.url === '/v1/channels/300/messages/444') {
+		// A custom emoji that merely looks like the star (same name, real id)
+		// with a high count, next to one real Unicode star (threshold is 2):
+		// the look-alike must not count towards the threshold.
+		state.customEmojiFetches++;
+		return send(200, {
+			id: '444',
+			channel_id: '300',
+			author: {id: '42', username: 'aria', discriminator: '0042'},
+			type: 0,
+			content: 'custom emoji bait',
+			timestamp: '2026-09-24T10:10:00.000Z',
+			reactions: [
+				{emoji: {id: '7770001', name: '⭐'}, count: 5, me: false},
+				{emoji: {id: null, name: '⭐'}, count: 1, me: false},
+			],
 			attachments: [],
 		});
 	}
@@ -179,6 +203,11 @@ wss.on('connection', (ws) => {
 				ws.send(JSON.stringify({op: 0, t: 'MESSAGE_REACTION_ADD', s: 8, d: {
 					user_id: '7', channel_id: '200', message_id: '556', emoji: {name: '⭐'}, guild_id: '100',
 				}}));
+				// One real star next to a look-alike custom emoji: fetched, but
+				// below threshold (1/2), so not posted.
+				ws.send(JSON.stringify({op: 0, t: 'MESSAGE_REACTION_ADD', s: 9, d: {
+					user_id: '7', channel_id: '300', message_id: '444', emoji: {name: '⭐'}, guild_id: '100',
+				}}));
 			}, 300);
 		}
 		if (payload.op === 1) ws.send(JSON.stringify({op: 11}));
@@ -262,6 +291,9 @@ server.listen(PORT, '127.0.0.1', () => {
 			check('mentions suppressed', JSON.stringify(post.allowed_mentions) === '{"parse":[]}', post.allowed_mentions);
 		}
 		check('message below threshold not fetched/posted', state.messageFetches === 1, state.messageFetches);
+	check('custom look-alike emoji does not count towards the threshold',
+		state.customEmojiFetches === 1 && /Message 444 has 1\/2 stars; not yet/.test(botLog),
+		botLog.split('\n').filter((l) => l.includes('444')).join(' | '));
 
 		// -- Phase 2: drop -> resume -> INVALID_SESSION -> fresh IDENTIFY -------
 		console.log('\n--- invalid-session test: dropping connection ---');
